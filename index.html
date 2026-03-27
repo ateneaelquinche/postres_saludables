@@ -1,0 +1,1481 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Café Lab - Juego tipo Pac-Man</title>
+  <style>
+    :root {
+      --panel: rgba(255,255,255,0.82);
+      --panel-border: rgba(15,23,42,0.08);
+      --text: #172033;
+      --muted: #51607a;
+      --shadow: 0 14px 40px rgba(15, 23, 42, 0.12);
+      --radius: 22px;
+      --wall: #7aa7ff;
+      --player: #4f46e5;
+      --goal: #10b981;
+      --accent: #2563eb;
+      --level-glow: rgba(37,99,235,0.18);
+      --overlay: rgba(15, 23, 42, 0.48);
+    }
+
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    html, body { margin: 0; min-height: 100%; overscroll-behavior: none; }
+    body {
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      color: var(--text);
+      background:
+        radial-gradient(circle at top, var(--level-glow), transparent 40%),
+        linear-gradient(180deg, #fefefe 0%, #f5f7fb 100%);
+      transition: background 350ms ease;
+    }
+
+    .app {
+      min-height: 100dvh;
+      display: grid;
+      grid-template-rows: auto 1fr auto;
+      gap: 14px;
+      padding: clamp(14px, 2vw, 24px);
+      max-width: 1100px;
+      margin: 0 auto;
+    }
+
+    .topbar, .controls, .card {
+      background: var(--panel);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      border: 1px solid var(--panel-border);
+      box-shadow: var(--shadow);
+      border-radius: var(--radius);
+    }
+
+    .topbar {
+      display: grid;
+      grid-template-columns: 1.4fr 1fr auto;
+      gap: 12px;
+      align-items: center;
+      padding: 16px 18px;
+    }
+
+    .brand h1 { margin: 0; font-size: clamp(1.2rem, 2vw, 1.8rem); line-height: 1.1; }
+    .brand p { margin: 6px 0 0; color: var(--muted); font-size: 0.95rem; }
+
+    .stats {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0,1fr));
+      gap: 10px;
+    }
+
+    .stat {
+      background: rgba(255,255,255,0.75);
+      border: 1px solid rgba(15,23,42,0.06);
+      border-radius: 16px;
+      padding: 10px 12px;
+      text-align: center;
+    }
+
+    .stat-label { display: block; color: var(--muted); font-size: 0.76rem; margin-bottom: 3px; }
+    .stat-value { font-weight: 800; font-size: 1.15rem; }
+
+    .actions { display: flex; gap: 10px; flex-wrap: wrap; justify-content: flex-end; }
+
+    button {
+      border: none;
+      border-radius: 14px;
+      padding: 12px 16px;
+      font: inherit;
+      font-weight: 700;
+      cursor: pointer;
+      transition: transform 160ms ease, filter 160ms ease, opacity 160ms ease;
+    }
+
+    button:hover { filter: brightness(1.03); }
+    button:active { transform: translateY(1px) scale(0.99); }
+    button:disabled { cursor: default; opacity: 0.85; }
+
+    .primary { background: var(--accent); color: white; }
+    .ghost {
+      background: rgba(255,255,255,0.9);
+      color: var(--text);
+      border: 1px solid rgba(15,23,42,0.08);
+    }
+
+    .layout {
+      display: grid;
+      grid-template-columns: 320px minmax(0, 1fr);
+      gap: 14px;
+      min-height: 0;
+    }
+
+    .card { padding: 18px; }
+    .panel-title { margin: 0 0 10px; font-size: 1rem; font-weight: 800; }
+
+    .level-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 12px;
+      background: rgba(255,255,255,0.82);
+      border: 1px solid rgba(15,23,42,0.06);
+      border-radius: 999px;
+      font-weight: 700;
+      margin-bottom: 12px;
+    }
+
+    .mission, .legend, .tips { display: grid; gap: 10px; }
+    .mission p, .tips p, .legend-item span:last-child {
+      color: var(--muted);
+      line-height: 1.45;
+      margin: 0;
+    }
+
+    .legend-item {
+      display: grid;
+      grid-template-columns: 30px 1fr;
+      gap: 10px;
+      align-items: start;
+      padding: 8px 0;
+    }
+
+    .legend-badge {
+      width: 30px;
+      height: 30px;
+      border-radius: 10px;
+      display: grid;
+      place-items: center;
+      font-size: 1rem;
+      background: rgba(255,255,255,0.8);
+      border: 1px solid rgba(15,23,42,0.06);
+    }
+
+    .game-wrap { display: grid; gap: 12px; }
+
+    .canvas-shell {
+      position: relative;
+      border-radius: 28px;
+      padding: 14px;
+      background: linear-gradient(180deg, rgba(255,255,255,0.86), rgba(255,255,255,0.72));
+      border: 1px solid rgba(15,23,42,0.06);
+      box-shadow: var(--shadow);
+      overflow: hidden;
+    }
+
+    .canvas-shell::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      background: radial-gradient(circle at top right, rgba(255,255,255,0.72), transparent 36%);
+      opacity: 0.85;
+    }
+
+    canvas {
+      width: 100%;
+      height: auto;
+      display: block;
+      border-radius: 18px;
+      background: linear-gradient(180deg, rgba(255,255,255,0.96), rgba(249,250,251,0.95));
+      box-shadow: inset 0 0 0 1px rgba(15,23,42,0.05);
+      touch-action: none;
+    }
+
+    .controls {
+      padding: 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      flex-wrap: wrap;
+    }
+
+    .controls p { margin: 0; color: var(--muted); font-size: 0.95rem; }
+
+    .dpad {
+      display: none;
+      grid-template-columns: repeat(3, 62px);
+      grid-template-rows: repeat(2, 62px);
+      gap: 8px;
+      justify-content: center;
+      touch-action: manipulation;
+      user-select: none;
+    }
+
+    .dpad button {
+      border-radius: 18px;
+      background: rgba(255,255,255,0.95);
+      border: 1px solid rgba(15,23,42,0.08);
+      color: var(--text);
+      box-shadow: 0 8px 20px rgba(15,23,42,0.08);
+      padding: 0;
+      font-size: 1.3rem;
+      min-height: 62px;
+      touch-action: manipulation;
+      user-select: none;
+    }
+
+    .up { grid-column: 2; grid-row: 1; }
+    .left { grid-column: 1; grid-row: 2; }
+    .down { grid-column: 2; grid-row: 2; }
+    .right { grid-column: 3; grid-row: 2; }
+
+    .modal {
+      position: fixed;
+      inset: 0;
+      display: none;
+      place-items: center;
+      padding: 18px;
+      background: var(--overlay);
+      z-index: 50;
+    }
+
+    .modal.show { display: grid; }
+
+    .modal-card {
+      width: min(100%, 640px);
+      background: rgba(255,255,255,0.96);
+      backdrop-filter: blur(12px);
+      border: 1px solid rgba(15,23,42,0.06);
+      border-radius: 26px;
+      padding: 20px;
+      box-shadow: 0 18px 60px rgba(15,23,42,0.24);
+      animation: popIn 200ms ease;
+    }
+
+    @keyframes popIn {
+      from { transform: scale(0.98) translateY(8px); opacity: 0; }
+      to { transform: scale(1) translateY(0); opacity: 1; }
+    }
+
+    .modal-card { text-align: center; }
+
+    .modal-card h2 { margin: 0 0 8px; font-size: clamp(1.2rem, 2vw, 1.6rem); }
+    .modal-card p { margin: 0 0 12px; color: var(--muted); line-height: 1.5; }
+
+    .answers { display: grid; gap: 10px; margin-top: 14px; }
+
+    .answer-btn {
+      text-align: left;
+      background: rgba(248,250,252,0.98);
+      color: var(--text);
+      border: 1px solid rgba(15,23,42,0.08);
+      padding: 14px 15px;
+      border-radius: 16px;
+      font-weight: 600;
+    }
+
+    .answer-btn.correct { background: rgba(16,185,129,0.12); border-color: rgba(16,185,129,0.36); }
+    .answer-btn.wrong { background: rgba(239,68,68,0.10); border-color: rgba(239,68,68,0.28); }
+
+    .modal-actions {
+      display: flex;
+      justify-content: flex-end;
+      gap: 10px;
+      margin-top: 16px;
+      flex-wrap: wrap;
+    }
+
+    .small-note { font-size: 0.88rem; color: var(--muted); margin-top: 12px; }
+    .hidden { display: none !important; }
+
+    @media (max-width: 920px) {
+      .topbar { grid-template-columns: 1fr; }
+      .actions { justify-content: stretch; }
+      .actions button { flex: 1 1 180px; }
+      .layout { grid-template-columns: 1fr; }
+    }
+
+    @media (max-width: 760px) {
+      .stats { grid-template-columns: repeat(3, 1fr); }
+      .controls { justify-content: center; }
+      .dpad { display: grid; }
+    }
+
+    @media (max-width: 430px) {
+      .app { padding: 10px; gap: 10px; }
+      .card, .controls, .topbar { border-radius: 18px; }
+      .canvas-shell { padding: 10px; border-radius: 20px; }
+      .dpad { grid-template-columns: repeat(3, 56px); grid-template-rows: repeat(2, 56px); }
+      .dpad button { min-height: 56px; border-radius: 16px; font-size: 1.15rem; }
+      .controls p { font-size: 0.9rem; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      * { scroll-behavior: auto !important; transition: none !important; animation: none !important; }
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <div class="brand">
+        <h1>Café Lab</h1>
+        <p>Juego tipo Pac-Man sobre percepción de atributos saludables e intención de compra.</p>
+      </div>
+
+      <div class="stats" aria-label="Estado del juego">
+        <div class="stat"><span class="stat-label">Nivel</span><span class="stat-value" id="uiLevel">1 / 4</span></div>
+        <div class="stat"><span class="stat-label">Puntos</span><span class="stat-value" id="uiScore">0</span></div>
+        <div class="stat"><span class="stat-label">Vidas</span><span class="stat-value" id="uiLives">3</span></div>
+      </div>
+
+      <div class="actions">
+        <button class="ghost" id="btnRestart">Reiniciar nivel</button>
+        <button class="primary" id="btnStart">Comenzar</button>
+      </div>
+    </header>
+
+    <section class="layout">
+      <aside class="card" aria-label="Panel de juego">
+        <div class="level-chip" id="uiChip">Nivel 1 · Contexto del consumo</div>
+
+        <div class="legend" style="margin-top: 4px;">
+          <h2 class="panel-title">Indicaciones</h2>
+          <div class="legend-item"><div class="legend-badge">🧁</div><span>Los postres artesanales suman puntos.</span></div>
+          <div class="legend-item"><div class="legend-badge">🍭</div><span>Las golosinas te quitan una vida.</span></div>
+          <div class="legend-item"><div class="legend-badge">🏬</div><span>Llega a la cafetería para responder la pregunta del nivel.</span></div>
+        </div>
+
+        <div class="tips" style="margin-top: 16px;">
+          <h2 class="panel-title">Controles</h2>
+          <p>En computadora usa las flechas del teclado o WASD. En teléfono usa los botones de dirección.</p>
+        </div>
+      </aside>
+
+      <section class="game-wrap">
+        <div class="canvas-shell">
+          <canvas id="gameCanvas" width="720" height="720" aria-label="Laberinto del juego"></canvas>
+        </div>
+
+        <div class="controls">
+          <p id="uiHint">Inicia en el centro. Recolecta postres, evita golosinas y llega a la cafetería.</p>
+          <div class="dpad" aria-label="Controles táctiles">
+            <button class="up" data-dir="up" aria-label="Arriba">▲</button>
+            <button class="left" data-dir="left" aria-label="Izquierda">◀</button>
+            <button class="down" data-dir="down" aria-label="Abajo">▼</button>
+            <button class="right" data-dir="right" aria-label="Derecha">▶</button>
+          </div>
+        </div>
+      </section>
+    </section>
+  </div>
+
+  <div class="modal show" id="introModal" role="dialog" aria-modal="true" aria-labelledby="introTitle">
+    <div class="modal-card">
+      <h2 id="introTitle">Café Lab</h2>
+      <p><strong>Juego tipo Pac-Man</strong> basado en la investigación sobre percepción de atributos saludables e intención de compra de postres artesanales en cafeterías de Guayllabamba.</p>
+      <p><strong>Autora de la investigación:</strong> Cielo Anai Bastidas Cerón</p>
+
+      <div class="modal-actions"><button class="primary" id="btnPlayIntro">Jugar ahora</button></div>
+    </div>
+  </div>
+
+  <div class="modal" id="levelIntroModal" role="dialog" aria-modal="true" aria-labelledby="levelIntroTitle">
+    <div class="modal-card">
+      <h2 id="levelIntroTitle">Nivel 1</h2>
+      <p id="levelIntroText"></p>
+      <p id="levelIntroQuestion"></p>
+
+      <div class="modal-actions"><button class="primary" id="btnLevelIntroStart">Entendido, comenzar nivel</button></div>
+    </div>
+  </div>
+
+  <div class="modal" id="questionModal" role="dialog" aria-modal="true" aria-labelledby="questionTitle">
+    <div class="modal-card">
+      <h2 id="questionTitle">Pregunta del nivel</h2>
+      <p id="questionText"></p>
+      <div class="answers" id="answersWrap"></div>
+      <p class="small-note" id="answerFeedback"></p>
+      <div class="modal-actions hidden" id="questionActions">
+        <button class="primary" id="btnContinue">Continuar</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal" id="messageModal" role="dialog" aria-modal="true" aria-labelledby="messageTitle">
+    <div class="modal-card">
+      <h2 id="messageTitle"></h2>
+      <p id="messageText"></p>
+      <div class="modal-actions"><button class="primary" id="btnMessage">Aceptar</button></div>
+    </div>
+  </div>
+
+  <script>
+    const LEVELS = [
+      {
+        id: 1,
+        name: "Contexto del consumo",
+        color: { accent: "#2563eb", wall: "#7aa7ff", glow: "rgba(37,99,235,0.18)", player: "#4338ca", goal: "#10b981" },
+        narrative: "Al ingresar a una cafetería de Guayllabamba, los clientes eligen entre distintos postres artesanales. Sin embargo, estas decisiones no siempre se basan en información nutricional, sino en ideas o percepciones sobre lo que consideran saludable.",
+        challenge: "¿Qué situación da origen a este estudio?",
+        hint: "Se identifica que la elección de postres puede estar guiada por percepciones más que por información objetiva.",
+        closure: "Se identifica que la elección de postres puede estar guiada por percepciones más que por información objetiva.",
+        question: {
+          text: "¿Qué situación da origen a este estudio?",
+          options: [
+            "A. Los consumidores siempre analizan la información nutricional",
+            "B. La elección de postres puede estar influida por percepciones de salud",
+            "C. Los postres no generan interés en los consumidores"
+          ],
+          correctIndex: 1
+        },
+        goodItems: 6,
+        badItems: 5,
+        ghostEnabled: false,
+        layout: [
+          "11111111111111111111",
+          "100000000000000000G1",
+          "10111101111101111101",
+          "10000100000100000101",
+          "10110111101111100101",
+          "10010000001000010001",
+          "10111101111101011101",
+          "10000001000001000001",
+          "10111101011101011101",
+          "1000000000S000000001",
+          "10111101011101011101",
+          "10000101000001000001",
+          "10110111101111101101",
+          "10000000000000000001",
+          "11111111111111111111"
+        ]
+      },
+      {
+        id: 2,
+        name: "Percepción de atributos saludables",
+        color: { accent: "#ea580c", wall: "#fdba74", glow: "rgba(234,88,12,0.18)", player: "#c2410c", goal: "#0f766e" },
+        narrative: "El siguiente paso es comprender qué elementos hacen que un postre sea percibido como saludable por los consumidores.",
+        challenge: "¿Qué atributos suelen asociarse con un postre saludable?",
+        hint: "Se reconoce que ciertos atributos influyen en la percepción de lo saludable, aunque no siempre reflejen su valor real.",
+        closure: "Se reconoce que ciertos atributos influyen en la percepción de lo saludable, aunque no siempre reflejen su valor real.",
+        question: {
+          text: "¿Qué atributos suelen asociarse con un postre saludable?",
+          options: [
+            "A. Artesanal, natural o casero",
+            "B. Grande y muy dulce",
+            "C. Decorado y colorido"
+          ],
+          correctIndex: 0
+        },
+        goodItems: 7,
+        badItems: 6,
+        ghostEnabled: true,
+        ghostSpeed: 520,
+        ghostSpawnInterval: 5000,
+        ghostMax: 4,
+        layout: [
+          "11111111111111111111",
+          "1G000000000000000001",
+          "10111111101111111101",
+          "10000000100010000001",
+          "10111100111010011101",
+          "10000100000010010001",
+          "1011011110S011101101",
+          "10010000000000000001",
+          "10110101111111010101",
+          "10000101000001000101",
+          "10111101011101111101",
+          "10000001000100000001",
+          "10111101110111101101",
+          "10000000000000000001",
+          "11111111111111111111"
+        ]
+      },
+      {
+        id: 3,
+        name: "Intención de compra",
+        color: { accent: "#ef4444", wall: "#f59e9e", glow: "rgba(239,68,68,0.16)", player: "#dc2626", goal: "#f59e0b" },
+        narrative: "Si un postre es percibido como saludable, esto puede influir en la decisión de compra del consumidor dentro de la cafetería.",
+        challenge: "¿Qué aspecto del comportamiento analiza el estudio?",
+        hint: "El estudio se enfoca en entender cómo el consumidor decide si compra o no un postre.",
+        closure: "El estudio se enfoca en entender cómo el consumidor decide si compra o no un postre.",
+        question: {
+          text: "¿Qué aspecto del comportamiento analiza el estudio?",
+          options: [
+            "A. La intención de compra del consumidor",
+            "B. La cantidad de postres producidos",
+            "C. El costo de los ingredientes"
+          ],
+          correctIndex: 0
+        },
+        goodItems: 7,
+        badItems: 7,
+        ghostEnabled: true,
+        ghostSpeed: 430,
+        ghostSpawnInterval: 5000,
+        ghostMax: 4,
+        layout: [
+          "11111111111111111111",
+          "10000000000000000001",
+          "10111101111101111101",
+          "10000100000100000101",
+          "10110101110101110101",
+          "10000101000101000101",
+          "1011110101S101111001",
+          "10000001000001000001",
+          "10111101111101111101",
+          "10000100010001000001",
+          "10110111010101110101",
+          "10000100010100000101",
+          "10111101110111110101",
+          "1G000000000000000001",
+          "11111111111111111111"
+        ]
+      },
+      {
+        id: 4,
+        name: "Relación entre variables",
+        color: { accent: "#0f766e", wall: "#5eead4", glow: "rgba(15,118,110,0.16)", player: "#0f766e", goal: "#f97316" },
+        narrative: "En la fase final, el reto es comprender cómo se conectan las ideas del estudio y cuál es su propósito principal.",
+        challenge: "¿Qué relación busca analizar esta investigación?",
+        hint: "Se establece que el estudio analiza cómo la percepción de lo saludable puede influir en la decisión de compra.",
+        closure: "Se establece que el estudio analiza cómo la percepción de lo saludable puede influir en la decisión de compra.",
+        question: {
+          text: "¿Qué relación busca analizar esta investigación?",
+          options: [
+            "A. La relación entre percepción de atributos saludables e intención de compra",
+            "B. La relación entre precio y tamaño del producto",
+            "C. La relación entre decoración y sabor"
+          ],
+          correctIndex: 0
+        },
+        goodItems: 8,
+        badItems: 8,
+        ghostEnabled: true,
+        ghostSpeed: 340,
+        ghostSpawnInterval: 5000,
+        ghostMax: 4,
+        layout: [
+          "11111111111111111111",
+          "100000000000000000G1",
+          "10111111101111111101",
+          "10000000100010000001",
+          "10111110111010111101",
+          "10000100000000100001",
+          "1011010111S110111101",
+          "10000100000000000001",
+          "10110101111110101101",
+          "10000101000000101001",
+          "10111101011111101001",
+          "10000001010000100001",
+          "10111111010110111101",
+          "10000000000100000001",
+          "11111111111111111111"
+        ]
+      }
+    ];
+
+    const canvas = document.getElementById("gameCanvas");
+    const ctx = canvas.getContext("2d");
+
+    const ui = {
+      level: document.getElementById("uiLevel"),
+      score: document.getElementById("uiScore"),
+      lives: document.getElementById("uiLives"),
+      chip: document.getElementById("uiChip"),
+      hint: document.getElementById("uiHint")
+    };
+
+    const introModal = document.getElementById("introModal");
+    const levelIntroModal = document.getElementById("levelIntroModal");
+    const questionModal = document.getElementById("questionModal");
+    const messageModal = document.getElementById("messageModal");
+    const levelIntroTitle = document.getElementById("levelIntroTitle");
+    const levelIntroText = document.getElementById("levelIntroText");
+    const levelIntroQuestion = document.getElementById("levelIntroQuestion");
+    const questionText = document.getElementById("questionText");
+    const answersWrap = document.getElementById("answersWrap");
+    const answerFeedback = document.getElementById("answerFeedback");
+    const questionActions = document.getElementById("questionActions");
+    const btnContinue = document.getElementById("btnContinue");
+    const messageTitle = document.getElementById("messageTitle");
+    const messageText = document.getElementById("messageText");
+    const btnMessage = document.getElementById("btnMessage");
+    const btnStart = document.getElementById("btnStart");
+
+    const state = {
+      levelIndex: 0,
+      score: 0,
+      lives: 3,
+      started: false,
+      paused: true,
+      cell: 36,
+      rows: 0,
+      cols: 0,
+      grid: [],
+      player: { x: 0, y: 0 },
+      start: { x: 0, y: 0 },
+      goal: { x: 0, y: 0 },
+      goods: [],
+      bads: [],
+      ghosts: [],
+      ghostStart: null,
+      ghostTimer: null,
+      ghostSpawnTimer: null,
+      collectedForGoal: 0,
+      goalUnlocked: false,
+      levelCompleted: false,
+      questionAnswered: false
+    };
+
+    const audioState = {
+      enabled: false,
+      ctx: null
+    };
+
+    function initAudio() {
+      if (audioState.ctx) return;
+      const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+      if (!AudioContextClass) return;
+      audioState.ctx = new AudioContextClass();
+      audioState.enabled = true;
+    }
+
+    function playTone(type = "move") {
+      if (!audioState.ctx) return;
+      const now = audioState.ctx.currentTime;
+      const osc = audioState.ctx.createOscillator();
+      const gain = audioState.ctx.createGain();
+
+      const configs = {
+        move: { freq: 320, duration: 0.04, wave: "triangle", volume: 0.018 },
+        good: { freq: 620, duration: 0.10, wave: "sine", volume: 0.03 },
+        bad: { freq: 180, duration: 0.18, wave: "sawtooth", volume: 0.028 },
+        goal: { freq: 740, duration: 0.16, wave: "triangle", volume: 0.03 },
+        win: { freq: 880, duration: 0.22, wave: "sine", volume: 0.035 }
+      };
+      const cfg = configs[type] || configs.move;
+
+      osc.type = cfg.wave;
+      osc.frequency.setValueAtTime(cfg.freq, now);
+      if (type === "win") {
+        osc.frequency.exponentialRampToValueAtTime(1175, now + cfg.duration);
+      } else if (type === "goal") {
+        osc.frequency.exponentialRampToValueAtTime(900, now + cfg.duration);
+      }
+
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.exponentialRampToValueAtTime(cfg.volume, now + 0.01);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + cfg.duration);
+
+      osc.connect(gain);
+      gain.connect(audioState.ctx.destination);
+      osc.start(now);
+      osc.stop(now + cfg.duration + 0.02);
+    }
+
+    function shuffle(array) {
+      const arr = [...array];
+      for (let i = arr.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [arr[i], arr[j]] = [arr[j], arr[i]];
+      }
+      return arr;
+    }
+
+    function normalizeLayout(layout) {
+      const width = Math.max(...layout.map(row => row.length));
+      return layout.map(row => row.padEnd(width, "1").slice(0, width));
+    }
+
+    function validateLevels() {
+      for (const level of LEVELS) {
+        level.layout = normalizeLayout(level.layout);
+        const flat = level.layout.join("");
+        const starts = [...flat].filter(char => char === "S").length;
+        const goals = [...flat].filter(char => char === "G").length;
+        if (starts !== 1 || goals !== 1) {
+          throw new Error(`El nivel ${level.id} debe tener exactamente un inicio y una meta.`);
+        }
+      }
+    }
+
+    function setTheme(level) {
+      document.documentElement.style.setProperty("--accent", level.color.accent);
+      document.documentElement.style.setProperty("--wall", level.color.wall);
+      document.documentElement.style.setProperty("--level-glow", level.color.glow);
+      document.documentElement.style.setProperty("--player", level.color.player);
+      document.documentElement.style.setProperty("--goal", level.color.goal);
+    }
+
+    function updateUi() {
+      const level = LEVELS[state.levelIndex];
+      ui.level.textContent = `${level.id} / 4`;
+      ui.score.textContent = state.score;
+      ui.lives.textContent = state.lives;
+      ui.chip.textContent = `Nivel ${level.id} · ${level.name}`;
+      if (state.started) {
+        const ghostText = level.ghostEnabled ? ` · Fantasmas: ${state.ghosts.length}/${level.ghostMax || 4}` : "";
+        const cafeText = state.goalUnlocked
+          ? " · Cafetería visible"
+          : ` · Cafetería: ${state.collectedForGoal}/3 pastelillos`;
+        ui.hint.textContent = `Postres restantes: ${state.goods.length} · Golosinas restantes: ${state.bads.length}${ghostText}${cafeText}`;
+      } else {
+        ui.hint.textContent = level.ghostEnabled
+          ? `${level.hint} Recoge 3 pastelillos para que aparezca la cafetería. En este nivel aparecerán fantasmas.`
+          : `${level.hint} Recoge 3 pastelillos para que aparezca la cafetería.`;
+      }
+      btnStart.textContent = state.started && state.paused ? "Reanudar" : "Comenzar";
+    }
+
+    function resizeCanvas() {
+      const shell = canvas.parentElement;
+      const availableWidth = shell.clientWidth - 2;
+      const level = LEVELS[state.levelIndex];
+      const rows = level.layout.length;
+      const cols = level.layout[0].length;
+      const cell = Math.max(22, Math.min(42, Math.floor(availableWidth / cols)));
+      state.cell = cell;
+      state.rows = rows;
+      state.cols = cols;
+      canvas.width = cols * cell;
+      canvas.height = rows * cell;
+      draw();
+    }
+
+    function buildLevel(index, preserveScore = true) {
+      stopGhostLoop();
+
+      const previousLevelIndex = state.levelIndex;
+      const keepGoalProgress = preserveScore && index === previousLevelIndex;
+
+      const level = LEVELS[index];
+      state.levelIndex = index;
+      state.levelCompleted = false;
+      state.questionAnswered = false;
+      state.paused = true;
+      if (!preserveScore && index === 0) state.score = 0;
+      if (!keepGoalProgress) {
+        state.collectedForGoal = 0;
+        state.goalUnlocked = false;
+      } else {
+        state.goalUnlocked = state.collectedForGoal >= 3;
+      }
+      state.grid = level.layout.map(row => row.split(""));
+      state.goods = [];
+      state.bads = [];
+      state.ghosts = [];
+      state.ghostStart = null;
+
+      // Importante: definir dimensiones antes de sembrar objetos.
+      // Si rows/cols siguen en 0, bfsReachable() considera todo como pared
+      // y el primer nivel se queda sin postres ni golosinas.
+      state.rows = state.grid.length;
+      state.cols = state.grid[0].length;
+
+      for (let y = 0; y < state.grid.length; y++) {
+        for (let x = 0; x < state.grid[y].length; x++) {
+          const cell = state.grid[y][x];
+          if (cell === "S") {
+            state.start = { x, y };
+            state.player = { x, y };
+            state.grid[y][x] = "0";
+          }
+          if (cell === "G") {
+            state.goal = { x, y };
+            state.grid[y][x] = "0";
+          }
+        }
+      }
+
+      seedItems(level.goodItems, "good");
+      seedItems(level.badItems, "bad");
+      placeGhost(level);
+      updateUi();
+      setTheme(level);
+      resizeCanvas();
+    }
+
+    function bfsReachable() {
+      const visited = new Set();
+      const queue = [{ x: state.start.x, y: state.start.y, distance: 0 }];
+      const reachable = [];
+      const dirs = [[1,0],[-1,0],[0,1],[0,-1]];
+      while (queue.length) {
+        const current = queue.shift();
+        const key = `${current.x},${current.y}`;
+        if (visited.has(key)) continue;
+        visited.add(key);
+        reachable.push(current);
+        for (const [dx, dy] of dirs) {
+          const nx = current.x + dx;
+          const ny = current.y + dy;
+          const nKey = `${nx},${ny}`;
+          if (visited.has(nKey) || isWall(nx, ny)) continue;
+          queue.push({ x: nx, y: ny, distance: current.distance + 1 });
+        }
+      }
+      return reachable;
+    }
+
+    function seedItems(amount, type) {
+      const reachable = bfsReachable()
+        .filter(slot => !(slot.x === state.start.x && slot.y === state.start.y))
+        .filter(slot => !(slot.x === state.goal.x && slot.y === state.goal.y));
+
+      const occupied = (x, y) =>
+        state.goods.some(item => item.x === x && item.y === y) ||
+        state.bads.some(item => item.x === x && item.y === y);
+
+      const preferred = reachable.filter(slot => {
+        const distFromStart = Math.abs(slot.x - state.start.x) + Math.abs(slot.y - state.start.y);
+        const distFromGoal = Math.abs(slot.x - state.goal.x) + Math.abs(slot.y - state.goal.y);
+        if (occupied(slot.x, slot.y)) return false;
+        return type === "good"
+          ? distFromStart >= 1 && distFromStart <= 4
+          : distFromStart >= 3 && distFromGoal >= 2;
+      });
+
+      const fallback = reachable.filter(slot => !occupied(slot.x, slot.y));
+      const ordered = shuffle(preferred).concat(shuffle(fallback));
+      const list = type === "good" ? state.goods : state.bads;
+
+      for (const slot of ordered) {
+        if (list.length >= amount) break;
+        if (occupied(slot.x, slot.y)) continue;
+        list.push({ x: slot.x, y: slot.y, kind: type });
+      }
+    }
+
+    function placeGhost(level) {
+      if (!level.ghostEnabled) return;
+      const spawn = findGhostSpawn();
+      if (!spawn) return;
+      state.ghostStart = { x: spawn.x, y: spawn.y };
+      state.ghosts = [{ x: spawn.x, y: spawn.y, id: Date.now() }];
+    }
+
+    function findGhostSpawn() {
+      const reachable = bfsReachable()
+        .filter(slot => !(slot.x === state.start.x && slot.y === state.start.y))
+        .filter(slot => !(slot.x === state.goal.x && slot.y === state.goal.y));
+
+      if (!reachable.length) return null;
+
+      let best = reachable[0];
+      let bestScore = -1;
+      for (const slot of reachable) {
+        const distStart = Math.abs(slot.x - state.start.x) + Math.abs(slot.y - state.start.y);
+        const distGoal = Math.abs(slot.x - state.goal.x) + Math.abs(slot.y - state.goal.y);
+        const score = distStart + distGoal * 0.35;
+        if (score > bestScore) {
+          best = slot;
+          bestScore = score;
+        }
+      }
+      return best;
+    }
+
+    function spawnGhost() {
+      const level = LEVELS[state.levelIndex];
+      if (!level.ghostEnabled || !state.ghostStart) return;
+      if (state.ghosts.length >= (level.ghostMax || 4)) return;
+      const occupiedByGhost = state.ghosts.some(g => g.x === state.ghostStart.x && g.y === state.ghostStart.y);
+      if (occupiedByGhost) return;
+      state.ghosts.push({ x: state.ghostStart.x, y: state.ghostStart.y, id: Date.now() + Math.random() });
+      draw();
+    }
+
+    function resetGhostsToStart() {
+      if (!state.ghostStart || !state.ghosts.length) return;
+      state.ghosts = state.ghosts.map((g, i) => ({
+        x: state.ghostStart.x,
+        y: state.ghostStart.y,
+        id: g.id ?? (Date.now() + i)
+      }));
+    }
+
+    function stopGhostLoop() {
+      if (state.ghostTimer) {
+        clearInterval(state.ghostTimer);
+        state.ghostTimer = null;
+      }
+      if (state.ghostSpawnTimer) {
+        clearInterval(state.ghostSpawnTimer);
+        state.ghostSpawnTimer = null;
+      }
+    }
+
+    function startGhostLoop() {
+      stopGhostLoop();
+      const level = LEVELS[state.levelIndex];
+      if (!level.ghostEnabled || !state.ghosts.length) return;
+
+      state.ghostTimer = setInterval(() => {
+        if (!state.started || state.paused || state.levelCompleted) return;
+        moveGhosts();
+      }, level.ghostSpeed || 500);
+
+      state.ghostSpawnTimer = setInterval(() => {
+        if (!state.started || state.paused || state.levelCompleted) return;
+        spawnGhost();
+      }, level.ghostSpawnInterval || 8000);
+    }
+
+    function getWalkableNeighbors(x, y) {
+      const options = [
+        { x, y: y - 1 },
+        { x, y: y + 1 },
+        { x: x - 1, y },
+        { x: x + 1, y }
+      ];
+      return options.filter(pos => !isWall(pos.x, pos.y));
+    }
+
+    function moveGhosts() {
+      if (!state.ghosts.length) return;
+
+      const movedGhosts = state.ghosts.map(ghost => {
+        const neighbors = getWalkableNeighbors(ghost.x, ghost.y)
+          .filter(pos => !(pos.x === state.goal.x && pos.y === state.goal.y));
+
+        if (!neighbors.length) return ghost;
+
+        const options = neighbors
+          .map(pos => ({
+            ...pos,
+            dist: Math.abs(pos.x - state.player.x) + Math.abs(pos.y - state.player.y)
+          }))
+          .sort((a, b) => a.dist - b.dist);
+
+        const currentDist = Math.abs(ghost.x - state.player.x) + Math.abs(ghost.y - state.player.y);
+        let next = options.find(pos => pos.dist < currentDist);
+
+        if (!next) {
+          next = options[0];
+        }
+
+        return { ...ghost, x: next.x, y: next.y };
+      });
+
+      state.ghosts = movedGhosts;
+
+      if (state.ghosts.some(g => g.x === state.player.x && g.y === state.player.y)) {
+        handleGhostCollision();
+        return;
+      }
+
+      draw();
+    }
+
+    function handleGhostCollision() {
+      stopGhostLoop();
+      state.lives -= 1;
+      playTone("bad");
+
+      if (state.lives <= 0) {
+        showMessage("Fantasma", "Los fantasmas te atraparon. Perdiste todas las vidas y el nivel se reiniciará.", () => {
+          state.lives = 3;
+          buildLevel(state.levelIndex, true);
+          openLevelIntro();
+        });
+        return;
+      }
+
+      showMessage("Fantasma", "Un fantasma te atrapó. Pierdes una vida y vuelves al punto de inicio.", () => {
+        setPlayerToStart();
+        resetGhostsToStart();
+        state.paused = false;
+        startGhostLoop();
+        updateUi();
+        draw();
+      });
+    }
+
+    function drawRoundedRect(x, y, w, h, r, fill) {
+      ctx.fillStyle = fill;
+      ctx.beginPath();
+      ctx.moveTo(x + r, y);
+      ctx.arcTo(x + w, y, x + w, y + h, r);
+      ctx.arcTo(x + w, y + h, x, y + h, r);
+      ctx.arcTo(x, y + h, x, y, r);
+      ctx.arcTo(x, y, x + w, y, r);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    function drawGrid() {
+      const c = state.cell;
+      const radius = Math.max(6, c * 0.2);
+      const wall = getComputedStyle(document.documentElement).getPropertyValue("--wall");
+      for (let y = 0; y < state.rows; y++) {
+        for (let x = 0; x < state.cols; x++) {
+          const px = x * c;
+          const py = y * c;
+          if (state.grid[y][x] === "1") {
+            drawRoundedRect(px + 2, py + 2, c - 4, c - 4, radius, wall);
+            ctx.fillStyle = "rgba(255,255,255,0.18)";
+            ctx.fillRect(px + 6, py + 6, c - 12, Math.max(2, c * 0.12));
+          } else {
+            ctx.fillStyle = "rgba(15,23,42,0.03)";
+            ctx.fillRect(px, py, c, c);
+          }
+        }
+      }
+    }
+
+    function drawCupcake(x, y, c) {
+      const cx = x + c / 2;
+      const baseY = y + c * 0.62;
+
+      ctx.save();
+      ctx.shadowBlur = 0;
+
+      ctx.fillStyle = "#f59e0b";
+      ctx.beginPath();
+      ctx.moveTo(cx - c * 0.18, baseY);
+      ctx.lineTo(cx + c * 0.18, baseY);
+      ctx.lineTo(cx + c * 0.11, y + c * 0.86);
+      ctx.lineTo(cx - c * 0.11, y + c * 0.86);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.fillStyle = "#fbcfe8";
+      ctx.beginPath();
+      ctx.arc(cx - c * 0.12, y + c * 0.46, c * 0.11, Math.PI, 0);
+      ctx.arc(cx, y + c * 0.38, c * 0.14, Math.PI, 0);
+      ctx.arc(cx + c * 0.12, y + c * 0.46, c * 0.11, Math.PI, 0);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.fillStyle = "#ef4444";
+      ctx.beginPath();
+      ctx.arc(cx + c * 0.02, y + c * 0.30, c * 0.05, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    function drawCandy(x, y, c) {
+      const cx = x + c / 2;
+      const cy = y + c / 2;
+
+      ctx.save();
+      ctx.shadowColor = "rgba(239,68,68,0.18)";
+      ctx.shadowBlur = 10;
+
+      const r = c * 0.19;
+      ctx.fillStyle = "#ff5a76";
+      ctx.beginPath();
+      ctx.arc(cx, cy - c * 0.08, r, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.shadowBlur = 0;
+      ctx.strokeStyle = "#ffffff";
+      ctx.lineWidth = Math.max(1.5, c * 0.035);
+      ctx.beginPath();
+      ctx.arc(cx, cy - c * 0.08, r * 0.62, 0.3, Math.PI * 1.8);
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.arc(cx, cy - c * 0.08, r * 0.30, 0.6, Math.PI * 1.9);
+      ctx.stroke();
+
+      ctx.fillStyle = "#d97706";
+      drawRoundedRect(cx - c * 0.025, cy + c * 0.02, c * 0.05, c * 0.24, c * 0.02, "#d97706");
+
+      ctx.restore();
+    }
+
+    function drawStore(x, y, c) {
+      ctx.save();
+      ctx.shadowBlur = 0;
+
+      drawRoundedRect(x + c * 0.18, y + c * 0.42, c * 0.64, c * 0.34, c * 0.06, "#fde68a");
+
+      ctx.fillStyle = "#f97316";
+      ctx.beginPath();
+      ctx.moveTo(x + c * 0.16, y + c * 0.42);
+      ctx.lineTo(x + c * 0.84, y + c * 0.42);
+      ctx.lineTo(x + c * 0.72, y + c * 0.24);
+      ctx.lineTo(x + c * 0.28, y + c * 0.24);
+      ctx.closePath();
+      ctx.fill();
+
+      const stripeY = y + c * 0.42;
+      const stripeW = c * 0.10;
+      const stripeH = c * 0.12;
+      const stripeX = [0.22, 0.32, 0.42, 0.52, 0.62];
+      stripeX.forEach((p, i) => {
+        ctx.fillStyle = i % 2 === 0 ? "#ef4444" : "#ffffff";
+        ctx.fillRect(x + c * p, stripeY, stripeW, stripeH);
+      });
+
+      ctx.fillStyle = "#8b5e3c";
+      ctx.fillRect(x + c * 0.45, y + c * 0.55, c * 0.12, c * 0.21);
+
+      ctx.fillStyle = "#93c5fd";
+      ctx.fillRect(x + c * 0.26, y + c * 0.57, c * 0.12, c * 0.12);
+      ctx.fillRect(x + c * 0.62, y + c * 0.57, c * 0.12, c * 0.12);
+
+      ctx.restore();
+    }
+
+    function drawGoal() {
+      if (!state.goalUnlocked) return;
+      drawStore(state.goal.x * state.cell, state.goal.y * state.cell, state.cell);
+    }
+
+    function drawItems() {
+      state.goods.forEach(item => drawCupcake(item.x * state.cell, item.y * state.cell, state.cell));
+      state.bads.forEach(item => drawCandy(item.x * state.cell, item.y * state.cell, state.cell));
+    }
+
+    function drawGhosts() {
+      if (!state.ghosts.length) return;
+      state.ghosts.forEach((ghost, index) => {
+        const c = state.cell;
+        const x = ghost.x * c;
+        const y = ghost.y * c;
+        const cx = x + c / 2;
+        const topY = y + c * 0.28;
+        const palette = ["#a855f7", "#7c3aed", "#c084fc", "#9333ea"];
+        const bodyColor = palette[index % palette.length];
+
+        ctx.save();
+        ctx.shadowColor = "rgba(168,85,247,0.26)";
+        ctx.shadowBlur = 12;
+        ctx.fillStyle = bodyColor;
+
+        ctx.beginPath();
+        ctx.arc(cx, topY, c * 0.18, Math.PI, 0);
+        ctx.lineTo(cx + c * 0.18, y + c * 0.68);
+        ctx.lineTo(cx + c * 0.08, y + c * 0.60);
+        ctx.lineTo(cx, y + c * 0.68);
+        ctx.lineTo(cx - c * 0.08, y + c * 0.60);
+        ctx.lineTo(cx - c * 0.18, y + c * 0.68);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.shadowBlur = 0;
+        ctx.fillStyle = "#ffffff";
+        ctx.beginPath();
+        ctx.arc(cx - c * 0.07, y + c * 0.44, c * 0.045, 0, Math.PI * 2);
+        ctx.arc(cx + c * 0.07, y + c * 0.44, c * 0.045, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = "#172033";
+        ctx.beginPath();
+        ctx.arc(cx - c * 0.06, y + c * 0.45, c * 0.018, 0, Math.PI * 2);
+        ctx.arc(cx + c * 0.08, y + c * 0.45, c * 0.018, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      });
+    }
+
+    function drawPlayer() {
+      const c = state.cell;
+      const x = state.player.x * c + c / 2;
+      const y = state.player.y * c + c / 2;
+      const r = c * 0.34;
+      const playerColor = getComputedStyle(document.documentElement).getPropertyValue("--player");
+
+      ctx.save();
+      ctx.fillStyle = playerColor;
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "white";
+      ctx.beginPath();
+      ctx.arc(x - r * 0.28, y - r * 0.12, r * 0.16, 0, Math.PI * 2);
+      ctx.arc(x + r * 0.28, y - r * 0.12, r * 0.16, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#0f172a";
+      ctx.beginPath();
+      ctx.arc(x - r * 0.28, y - r * 0.12, r * 0.07, 0, Math.PI * 2);
+      ctx.arc(x + r * 0.28, y - r * 0.12, r * 0.07, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    function drawCenterLabel() {
+      ctx.save();
+      ctx.textAlign = "center";
+      ctx.textBaseline = "top";
+      ctx.font = `${Math.max(10, Math.floor(state.cell * 0.22))}px Inter, sans-serif`;
+      ctx.fillStyle = "rgba(81,96,122,0.9)";
+      ctx.fillText("Inicio", state.start.x * state.cell + state.cell / 2, state.start.y * state.cell + state.cell + 2);
+      ctx.restore();
+    }
+
+    function draw() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      drawGrid();
+      drawGoal();
+      drawItems();
+      drawGhosts();
+      drawPlayer();
+      drawCenterLabel();
+    }
+
+    function isWall(x, y) {
+      if (x < 0 || y < 0 || y >= state.rows || x >= state.cols) return true;
+      return state.grid[y][x] === "1";
+    }
+
+    function setPlayerToStart() {
+      state.player.x = state.start.x;
+      state.player.y = state.start.y;
+    }
+
+    function movePlayer(dx, dy) {
+      if (!state.started || state.paused || state.levelCompleted) return;
+      const nextX = state.player.x + dx;
+      const nextY = state.player.y + dy;
+      if (isWall(nextX, nextY)) return;
+
+      state.player.x = nextX;
+      state.player.y = nextY;
+      playTone("move");
+      collectItems();
+      if (state.paused) return;
+      if (state.ghosts.some(g => state.player.x === g.x && state.player.y === g.y)) {
+        handleGhostCollision();
+        return;
+      }
+      checkGoal();
+      updateUi();
+      draw();
+    }
+
+    function collectItems() {
+      const goodIndex = state.goods.findIndex(item => item.x === state.player.x && item.y === state.player.y);
+      if (goodIndex >= 0) {
+        state.goods.splice(goodIndex, 1);
+        state.score += 10;
+        if (state.collectedForGoal < 3) {
+          state.collectedForGoal += 1;
+          if (state.collectedForGoal >= 3) {
+            state.goalUnlocked = true;
+          }
+        }
+        playTone("good");
+      }
+
+      const badIndex = state.bads.findIndex(item => item.x === state.player.x && item.y === state.player.y);
+      if (badIndex >= 0) {
+        state.bads.splice(badIndex, 1);
+        state.lives -= 1;
+        playTone("bad");
+
+        if (state.lives <= 0) {
+          showMessage("Sin vidas", "Perdiste todas las vidas. El nivel se reiniciará y volverás a tener tres vidas.", () => {
+            state.lives = 3;
+            buildLevel(state.levelIndex, true);
+            openLevelIntro();
+          });
+          return;
+        }
+
+        showMessage("Cuidado", "Tomaste una golosina. Pierdes una vida y vuelves al punto de inicio.", () => {
+          setPlayerToStart();
+          const level = LEVELS[state.levelIndex];
+          if (level.ghostEnabled) {
+            state.ghosts = [];
+            if (state.ghostStart) {
+              state.ghosts = [{ x: state.ghostStart.x, y: state.ghostStart.y, id: Date.now() }];
+            }
+          }
+          state.paused = false;
+          if (level.ghostEnabled) {
+            startGhostLoop();
+          }
+          updateUi();
+          draw();
+        });
+      }
+    }
+
+    function checkGoal() {
+      if (!state.goalUnlocked) return;
+      if (state.player.x === state.goal.x && state.player.y === state.goal.y) {
+        state.paused = true;
+        state.levelCompleted = true;
+        playTone("goal");
+        openQuestion();
+      }
+    }
+
+    function openQuestion() {
+      stopGhostLoop();
+      const level = LEVELS[state.levelIndex];
+      questionText.textContent = level.question.text;
+      answersWrap.innerHTML = "";
+      answerFeedback.textContent = "";
+      questionActions.classList.add("hidden");
+
+      level.question.options.forEach((option, index) => {
+        const btn = document.createElement("button");
+        btn.className = "answer-btn";
+        btn.textContent = option;
+        btn.addEventListener("click", () => evaluateAnswer(index, btn));
+        answersWrap.appendChild(btn);
+      });
+
+      questionModal.classList.add("show");
+    }
+
+    function evaluateAnswer(index, clickedBtn) {
+      if (state.questionAnswered) return;
+      state.questionAnswered = true;
+      const level = LEVELS[state.levelIndex];
+      const buttons = [...answersWrap.querySelectorAll(".answer-btn")];
+      buttons.forEach(btn => btn.disabled = true);
+
+      const correct = index === level.question.correctIndex;
+      buttons[level.question.correctIndex].classList.add("correct");
+      if (!correct) clickedBtn.classList.add("wrong");
+
+      if (correct) {
+        state.score += 20;
+        playTone("win");
+        answerFeedback.textContent = level.closure;
+      } else {
+        answerFeedback.textContent = `${level.closure} La opción correcta era: ${level.question.options[level.question.correctIndex]}.`;
+      }
+
+      updateUi();
+      questionActions.classList.remove("hidden");
+    }
+
+    btnContinue.addEventListener("click", () => {
+      questionModal.classList.remove("show");
+      if (state.levelIndex < LEVELS.length - 1) {
+        showMessage(`Nivel ${LEVELS[state.levelIndex].id} completado`, LEVELS[state.levelIndex].closure, () => {
+          buildLevel(state.levelIndex + 1, true);
+          openLevelIntro();
+        });
+      } else {
+        showMessage(
+          "Juego completado",
+          "Se concluye que la percepción de atributos saludables en los postres artesanales puede relacionarse con la intención de compra de los consumidores, lo que permite comprender mejor su comportamiento en contextos reales.",
+          () => {
+            state.started = false;
+            state.paused = true;
+            state.collectedForGoal = 0;
+            state.goalUnlocked = false;
+            buildLevel(0, false);
+            introModal.classList.add("show");
+            updateUi();
+          }
+        );
+      }
+    });
+
+    function showMessage(title, text, onAccept) {
+      stopGhostLoop();
+      state.paused = true;
+      messageTitle.textContent = title;
+      messageText.textContent = text;
+      messageModal.classList.add("show");
+      btnMessage.onclick = () => {
+        messageModal.classList.remove("show");
+        onAccept?.();
+      };
+    }
+
+    function openLevelIntro() {
+      stopGhostLoop();
+      const level = LEVELS[state.levelIndex];
+      state.paused = true;
+      levelIntroTitle.textContent = `Nivel ${level.id}: ${level.name}`;
+      levelIntroText.textContent = level.narrative;
+      levelIntroQuestion.textContent = level.ghostEnabled
+        ? `Pregunta guía: ${level.challenge} Recoge 3 pastelillos para que aparezca la cafetería y cuida también a los fantasmas.`
+        : `Pregunta guía: ${level.challenge} Recoge 3 pastelillos para que aparezca la cafetería.`;
+      levelIntroModal.classList.add("show");
+      updateUi();
+    }
+
+    function closeLevelIntroAndStart() {
+      levelIntroModal.classList.remove("show");
+      state.paused = false;
+      startGhostLoop();
+      updateUi();
+      draw();
+    }
+
+    function startGame() {
+      initAudio();
+      if (audioState.ctx && audioState.ctx.state === "suspended") {
+        audioState.ctx.resume();
+      }
+      state.started = true;
+      state.paused = true;
+      introModal.classList.remove("show");
+      openLevelIntro();
+    }
+
+    function restartLevel() {
+      if (!state.started) return;
+      buildLevel(state.levelIndex, true);
+      openLevelIntro();
+    }
+
+    btnStart.addEventListener("click", () => {
+      if (!state.started) {
+        introModal.classList.add("show");
+      } else if (levelIntroModal.classList.contains("show")) {
+        closeLevelIntroAndStart();
+      } else {
+        state.paused = false;
+        startGhostLoop();
+        updateUi();
+        draw();
+      }
+    });
+
+    const btnPlayIntro = document.getElementById("btnPlayIntro");
+    const btnLevelIntroStart = document.getElementById("btnLevelIntroStart");
+    const btnRestart = document.getElementById("btnRestart");
+
+    if (btnPlayIntro) btnPlayIntro.addEventListener("click", startGame);
+    if (btnLevelIntroStart) btnLevelIntroStart.addEventListener("click", closeLevelIntroAndStart);
+    if (btnRestart) btnRestart.addEventListener("click", restartLevel);
+
+    document.addEventListener("keydown", (event) => {
+      const key = event.key.toLowerCase();
+      if (["arrowup", "arrowdown", "arrowleft", "arrowright", "w", "a", "s", "d"].includes(key)) event.preventDefault();
+      if (introModal.classList.contains("show") || levelIntroModal.classList.contains("show") || questionModal.classList.contains("show") || messageModal.classList.contains("show")) return;
+      if (key === "arrowup" || key === "w") movePlayer(0, -1);
+      if (key === "arrowdown" || key === "s") movePlayer(0, 1);
+      if (key === "arrowleft" || key === "a") movePlayer(-1, 0);
+      if (key === "arrowright" || key === "d") movePlayer(1, 0);
+    }, { passive: false });
+
+    document.querySelectorAll("[data-dir]").forEach(button => {
+      const handler = () => {
+        if (introModal.classList.contains("show") || levelIntroModal.classList.contains("show") || questionModal.classList.contains("show") || messageModal.classList.contains("show")) return;
+        const dir = button.dataset.dir;
+        if (dir === "up") movePlayer(0, -1);
+        if (dir === "down") movePlayer(0, 1);
+        if (dir === "left") movePlayer(-1, 0);
+        if (dir === "right") movePlayer(1, 0);
+      };
+      button.addEventListener("click", handler);
+      button.addEventListener("pointerdown", (e) => {
+        if (e.pointerType === "mouse") return;
+        e.preventDefault();
+        handler();
+      }, { passive: false });
+    });
+
+    window.addEventListener("resize", resizeCanvas);
+    window.addEventListener("orientationchange", () => {
+      setTimeout(resizeCanvas, 180);
+    });
+
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden && state.started && !state.paused) {
+        state.paused = true;
+        stopGhostLoop();
+        updateUi();
+      }
+    });
+
+
+    validateLevels();
+    buildLevel(0, false);
+    draw();
+  </script>
+</body>
+</html>
